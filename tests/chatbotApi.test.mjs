@@ -53,3 +53,19 @@ test('unified production and legacy alias address the identical five pools',asyn
  assert.equal(current.length,5);assert.equal(legacy.length,5);
  for(const p of current){assert.equal(p.isTest,false);assert.equal(legacy.find(x=>x.prizeCode===p.prizeCode).poolId,p.poolId);}
 });
+
+test('current campaign aliases resolve the active round instead of obsolete configured pools',async()=>{
+ const pools=[1,2,3,4,5].map(i=>({campaignId:'ROUND_new',prizeCode:i===1?'TP10k':String(i),poolId:'new'+i,isTest:false}));
+ for(const campaign_id of ['BOTCAKE_LIVE','CURRENT','BOTCAKE_TEST_20261126']){
+ let issues=0;const h=createHandler({config:{...config,pools:[{campaignId:campaign_id,prizeCode:'TP10k',poolId:'old'}]},resolveCampaign:async()=>pools,stockRpc:async p=>{assert.deepEqual(p.p_pool_ids,pools.map(x=>x.poolId));return {stock_gate:'OPEN'};},rpc:async p=>{issues++;assert.equal(p.p_pool_id,'new1');return {status:'success',voucher_code:'ABCDE'};}});
+ assert.equal((await(await h(request({action:'check_stock',campaign_id}))).json()).stock_gate,'OPEN');
+ assert.equal((await(await h(request({...body,campaign_id}))).json()).voucher_code,'ABCDE');assert.equal(issues,1);
+ }
+});
+test('current alias never falls back to old pools when no active round or resolver fails',async()=>{
+ for(const resolver of [async()=>[],async()=>{throw Error('db failure');}]){
+ const h=createHandler({config:{...config,pools:[{campaignId:'BOTCAKE_LIVE',prizeCode:'TP10k',poolId:'old'}]},resolveCampaign:resolver,rpc:async()=>assert.fail('must not allocate')});
+ const r=await h(request({action:'check_stock',campaign_id:'BOTCAKE_LIVE'}));assert.equal((await r.json()).stock_gate,'CLOSED');
+ assert.notEqual((await h(request({...body,campaign_id:'BOTCAKE_LIVE'}))).status,200);
+ }
+});

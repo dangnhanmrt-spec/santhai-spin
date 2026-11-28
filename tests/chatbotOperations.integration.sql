@@ -1,0 +1,31 @@
+begin;
+select set_config('request.jwt.claims',jsonb_build_object('sub',(select id from auth.users where lower(email)='dangnhan.mrt@gmail.com'),'role','authenticated')::text,true);
+select set_config('test.active',(select id::text from public.chatbot_rounds where status='active'),true);
+select set_config('test.source',(select id::text from public.chatbot_rounds where campaign='BOTCAKE_LIVE'),true);
+set local role authenticated;
+do $$ declare a jsonb;b jsonb; target uuid;begin
+ a:=public.chatbot_admin('transfer',jsonb_build_object('from',current_setting('test.source'),'to',current_setting('test.active')));
+ if (a->>'moved')::int<>83 then raise exception 'transfer to existing active failed: %',a;end if;
+ begin perform public.chatbot_admin('close',jsonb_build_object('round_id',current_setting('test.active')));raise exception 'unconfirmed close allowed';exception when raise_exception then if sqlerrm='unconfirmed close allowed' then raise;end if;end;
+ perform public.chatbot_admin('close',jsonb_build_object('round_id',current_setting('test.active'),'settled',true));
+ a:=public.chatbot_admin('prepare',jsonb_build_object('name','Operations rollback fixture','entry_closes_at',now()+interval '1 hour','expires_at',(select min(expires_at) from public.chatbot_voucher_pools where round_id=current_setting('test.active')::uuid)));
+ target:=(a->>'id')::uuid;
+ begin perform public.chatbot_admin('activate',jsonb_build_object('round_id',target));raise exception 'empty activation allowed';exception when raise_exception then if sqlerrm='empty activation allowed' then raise;end if;end;
+ b:=public.chatbot_admin('transfer',jsonb_build_object('from',current_setting('test.active'),'to',target));
+ if (b->>'moved')::int<>83 then raise exception 'transfer source mismatch';end if;
+ perform public.chatbot_admin('activate',jsonb_build_object('round_id',target));
+ if public.chatbot_stock_overview(target)->'gate'->>'stock_gate'<>'OPEN' then raise exception 'activation not ready';end if;
+ perform set_config('test.target',target::text,true);
+ if (select count(*) from public.chatbot_vouchers where status='issued')<>17 then raise exception 'history changed';end if;
+end $$;
+reset role;
+do $$ declare routes jsonb;expected uuid;issued jsonb;begin
+ routes:=public.chatbot_resolve_campaign('BOTCAKE_LIVE');
+ if jsonb_array_length(routes)<>5 then raise exception 'must resolve five prizes';end if;
+ if exists(select 1 from jsonb_array_elements(routes) x where not exists(select 1 from public.chatbot_voucher_pools p where p.id=(x->>'poolId')::uuid and p.round_id=current_setting('test.target')::uuid)) then raise exception 'stale routing';end if;
+ select id into expected from public.chatbot_voucher_pools where round_id=current_setting('test.target')::uuid and prize_code='TP10k' and backup_for is null;
+ issued:=public.chatbot_issue_code(expected,'999999999','operations-fixture');
+ if issued->>'status'<>'success' then raise exception 'issue failed: %',issued;end if;
+end $$;
+select 'PASS: active transfer; confirmed close; prepare; reject empty activation; activate; dynamic routing; issue; preserve history. Rolled back.' result;
+rollback;

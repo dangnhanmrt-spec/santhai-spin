@@ -18,7 +18,8 @@ export function createHandler({config,rpc,stockRpc,resolveCampaign}){
   }catch{return json(400,{status:'invalid_json'});}
   if(!body||typeof body!=='object'||Array.isArray(body))return json(400,{status:'invalid_request'});
   let campaignPools=(config.pools??[{...config,isTest:true}]).filter(p=>p.campaignId===body.campaign_id);
-  if(!campaignPools.length&&resolveCampaign&&typeof body.campaign_id==='string'&&/^ROUND_[a-f0-9]{32}$/.test(body.campaign_id)){
+  const currentAlias=['BOTCAKE_LIVE','CURRENT','BOTCAKE_TEST_20261126'].includes(body.campaign_id);
+  if(resolveCampaign&&typeof body.campaign_id==='string'&&(currentAlias||(!campaignPools.length&&/^ROUND_[a-f0-9]{32}$/.test(body.campaign_id)))){
    try{campaignPools=await resolveCampaign({p_campaign:body.campaign_id});if(!Array.isArray(campaignPools))throw new Error('Invalid campaign');}
    catch{return json(503,{status:'temporarily_unavailable',stock_gate:'CLOSED'});}
   }
