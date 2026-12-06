@@ -10,7 +10,7 @@ export default function RoundDeadline({round,onSaved}){
  async function save(){setBusy(true);setError('');try{const result=await db.rpc('chatbot_set_entry_deadline',{p_round_id:round.id,p_closes_at:value?`${value}:00+07:00`:null});if(result.error)throw result.error;setConfirm(false);setSaved(true);await onSaved();}catch(e){setError(e.message);}finally{setBusy(false);}}
  return <section style={{marginTop:20,padding:16,background:'#fafaf9',borderRadius:8}} aria-label={`Giờ kết thúc ${round.name}`}>
  <h4 style={{margin:'0 0 8px'}}>Ngừng nhận người chơi mới</h4>
- <p style={{margin:'0 0 14px',color:'#57534e'}}>Giờ Việt Nam (UTC+7). Đến giờ này, bot báo vòng quay đã khép lại dù kho còn mã. Khách đã có lượt vẫn được cấp voucher.</p>
+ <p style={{margin:'0 0 14px',color:'#57534e'}}>Giờ Việt Nam (UTC+7). Đến giờ này, bot báo vòng quay đã khép lại dù kho còn mã. Khách đã có lượt được cấp voucher thêm 3 phút. Mã tồn vẫn chuyển được sang đợt sau.</p>
  <form onSubmit={e=>{e.preventDefault();setConfirm(true);}} style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
  <label>Ngày, giờ kết thúc <DateTime24 label={`Ngày giờ kết thúc ${round.name}`} value={value} disabled={busy||round.status==='closed'} onChange={v=>{setValue(v);setSaved(false);}}/></label>
  {round.status!=='closed'&&<button style={{...control,background:'#b66a24',color:'#fff'}} disabled={busy||!changed}>Lưu giờ kết thúc</button>}</form>
